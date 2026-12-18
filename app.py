@@ -1,4 +1,4 @@
-﻿import io
+import io
 import math
 from datetime import date
 
@@ -483,7 +483,7 @@ def make_aon(G, result):
         bbox_to_anchor=(1, 1.075),
     )
     ax.set_title(
-        "DIAGRAM JARINGAN AON â€” PROYEK PENGEMBANGAN PRODUK OPAKYOU",
+        "DIAGRAM JARINGAN AON - PROYEK PENGEMBANGAN PRODUK OPAKYOU",
         fontsize=15,
         fontweight="bold",
         color="#173e2b",
@@ -522,13 +522,13 @@ def make_gantt(result):
         else:
             ax.text(row.EF + 0.12, i, label, ha="left", va="center", color="#26382c", fontsize=8, zorder=4)
     ax.set_yticks(range(n))
-    ax.set_yticklabels([f"{row.Kode}  â€”  {row.Aktivitas}" for _, row in r.iterrows()], fontsize=8.5)
+    ax.set_yticklabels([f"{row.Kode}  -  {row.Aktivitas}" for _, row in r.iterrows()], fontsize=8.5)
     ax.invert_yaxis()
     xmax = max(1, math.ceil(float(r.EF.max())))
     ax.set_xlim(0, xmax + 1)
     ax.set_xticks(range(0, xmax + 1))
     ax.set_xlabel("Waktu pelaksanaan (hari)", fontsize=10, fontweight="bold", labelpad=10)
-    ax.set_title("GANTT CHART â€” JADWAL PROYEK OPAKYOU", fontsize=16, fontweight="bold", color="#173e2b", pad=18)
+    ax.set_title("GANTT CHART - JADWAL PROYEK OPAKYOU", fontsize=16, fontweight="bold", color="#173e2b", pad=18)
     ax.grid(axis="x", linestyle="--", linewidth=0.8, alpha=0.28, zorder=0)
     ax.set_axisbelow(True)
     ax.tick_params(axis="y", length=0, pad=8)
@@ -857,7 +857,7 @@ elif page == "Data Aktivitas":
         st.rerun()
 
 elif page == "Diagram AON":
-    hero("Jaringan proyek", "Diagram AON", "Diagram akan mengikuti durasi pada simulasi skenario terbaru.")
+    hero("Jaringan proyek", "Diagram AON", "Diagram mengikuti penundaan mulai pada simulasi skenario terbaru, durasi aktivitas tetap sama seperti durasi awal.")
     delays = get_current_delays()
 
     G, res, total = calculate(df, use_pert=True)
@@ -898,13 +898,20 @@ elif page == "CPM":
     delays = get_delay_inputs(df, key_prefix="cpm")
     st.info("Simulasi ini menunda waktu mulai aktivitas. Durasi aktivitas tetap sama seperti durasi awal.")
 
-    _, res_cpm_sim, total_cpm_sim = calculate(df, use_pert=False, delays=delays)
+    G_cpm_sim, res_cpm_sim, total_cpm_sim = calculate(df, use_pert=False, delays=delays)
 
     section_title("Sesudah simulasi", "Hasil CPM setelah penundaan mulai diterapkan (durasi tetap).")
     a, b, c = st.columns(3)
     metric_card(a, "Durasi proyek", f"{total_cpm_sim:g} hari", "Setelah simulasi")
     metric_card(b, "Perubahan", f"{total_cpm_sim-total_cpm:+g} hari", "Dibanding jadwal awal")
     metric_card(c, "Jalur kritis", " - ".join(res_cpm_sim.loc[res_cpm_sim.Kritis == "Ya", "Kode"].tolist()), "Setelah simulasi")
+
+    st.markdown("**Diagram AON CPM sesudah simulasi**")
+    aon_cpm_sim_img = make_aon(G_cpm_sim, res_cpm_sim)
+    st.image(aon_cpm_sim_img, width="stretch")
+    st.download_button("Unduh diagram AON CPM sesudah simulasi (PNG)", aon_cpm_sim_img.getvalue(), "diagram_aon_cpm_sesudah_simulasi.png", "image/png", icon=":material/download:")
+    st.caption("Merah = aktivitas kritis (slack = 0). Hijau = aktivitas nonkritis.")
+
     st.dataframe(res_cpm_sim[["Kode", "Aktivitas", "Pendahulu", "Durasi", "Tunda", "ES", "EF", "LS", "LF", "Slack", "Kritis"]], width="stretch", hide_index=True)
 
     if delays:
@@ -936,13 +943,20 @@ elif page == "PERT":
     delays = get_delay_inputs(df, key_prefix="pert")
     st.info("Simulasi ini menunda waktu mulai aktivitas. Durasi aktivitas tetap sama seperti durasi awal.")
 
-    _, res_pert_sim, total_pert_sim = calculate(df, use_pert=True, delays=delays)
+    G_pert_sim, res_pert_sim, total_pert_sim = calculate(df, use_pert=True, delays=delays)
 
     section_title("Sesudah simulasi", "Hasil PERT setelah penundaan mulai diterapkan (durasi TE tetap).")
     a, b, c = st.columns(3)
     metric_card(a, "Durasi proyek", f"{total_pert_sim:g} hari", "Setelah simulasi")
     metric_card(b, "Perubahan", f"{total_pert_sim-total_pert:+g} hari", "Dibanding jadwal awal")
     metric_card(c, "Jalur kritis", " - ".join(res_pert_sim.loc[res_pert_sim.Kritis == "Ya", "Kode"].tolist()), "Setelah simulasi")
+
+    st.markdown("**Diagram AON PERT sesudah simulasi**")
+    aon_pert_sim_img = make_aon(G_pert_sim, res_pert_sim)
+    st.image(aon_pert_sim_img, width="stretch")
+    st.download_button("Unduh diagram AON PERT sesudah simulasi (PNG)", aon_pert_sim_img.getvalue(), "diagram_aon_pert_sesudah_simulasi.png", "image/png", icon=":material/download:")
+    st.caption("Merah = aktivitas kritis (slack = 0). Hijau = aktivitas nonkritis.")
+
     show_sim = res_pert_sim.merge(df[["Kode", "a", "m", "b"]], on="Kode", how="left")[["Kode", "Aktivitas", "Pendahulu", "a", "m", "b", "Durasi", "Tunda", "ES", "EF", "LS", "LF", "Slack", "Kritis"]]
     st.dataframe(show_sim, width="stretch", hide_index=True)
 
@@ -1027,7 +1041,7 @@ elif page == "Simulasi Skenario":
     )
 
 elif page == "Gantt Chart":
-    hero("Jadwal proyek", "Gantt chart", "Timeline PERT otomatis mengikuti durasi aktivitas pada simulasi skenario terbaru.")
+    hero("Jadwal proyek", "Gantt chart", "Timeline PERT mengikuti penundaan mulai pada simulasi skenario terbaru, durasi aktivitas tetap sama seperti durasi awal.")
     delays = get_current_delays()
     _, res, total = calculate(df, use_pert=True)
     _, res_sim, total_sim = calculate(df, use_pert=True, delays=delays)
