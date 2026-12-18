@@ -906,13 +906,13 @@ elif page == "CPM":
     metric_card(b, "Perubahan", f"{total_cpm_sim-total_cpm:+g} hari", "Dibanding jadwal awal")
     metric_card(c, "Jalur kritis", " - ".join(res_cpm_sim.loc[res_cpm_sim.Kritis == "Ya", "Kode"].tolist()), "Setelah simulasi")
 
+    st.dataframe(res_cpm_sim[["Kode", "Aktivitas", "Pendahulu", "Durasi", "Tunda", "ES", "EF", "LS", "LF", "Slack", "Kritis"]], width="stretch", hide_index=True)
+
     st.markdown("**Diagram AON CPM sesudah simulasi**")
     aon_cpm_sim_img = make_aon(G_cpm_sim, res_cpm_sim)
     st.image(aon_cpm_sim_img, width="stretch")
     st.download_button("Unduh diagram AON CPM sesudah simulasi (PNG)", aon_cpm_sim_img.getvalue(), "diagram_aon_cpm_sesudah_simulasi.png", "image/png", icon=":material/download:")
     st.caption("Merah = aktivitas kritis (slack = 0). Hijau = aktivitas nonkritis.")
-
-    st.dataframe(res_cpm_sim[["Kode", "Aktivitas", "Pendahulu", "Durasi", "Tunda", "ES", "EF", "LS", "LF", "Slack", "Kritis"]], width="stretch", hide_index=True)
 
     if delays:
         st.success("Simulasi penundaan aktif: " + ", ".join([f"{k} ditunda {v:g} hari" for k, v in delays.items()]) + ".")
@@ -951,14 +951,14 @@ elif page == "PERT":
     metric_card(b, "Perubahan", f"{total_pert_sim-total_pert:+g} hari", "Dibanding jadwal awal")
     metric_card(c, "Jalur kritis", " - ".join(res_pert_sim.loc[res_pert_sim.Kritis == "Ya", "Kode"].tolist()), "Setelah simulasi")
 
+    show_sim = res_pert_sim.merge(df[["Kode", "a", "m", "b"]], on="Kode", how="left")[["Kode", "Aktivitas", "Pendahulu", "a", "m", "b", "Durasi", "Tunda", "ES", "EF", "LS", "LF", "Slack", "Kritis"]]
+    st.dataframe(show_sim, width="stretch", hide_index=True)
+
     st.markdown("**Diagram AON PERT sesudah simulasi**")
     aon_pert_sim_img = make_aon(G_pert_sim, res_pert_sim)
     st.image(aon_pert_sim_img, width="stretch")
     st.download_button("Unduh diagram AON PERT sesudah simulasi (PNG)", aon_pert_sim_img.getvalue(), "diagram_aon_pert_sesudah_simulasi.png", "image/png", icon=":material/download:")
     st.caption("Merah = aktivitas kritis (slack = 0). Hijau = aktivitas nonkritis.")
-
-    show_sim = res_pert_sim.merge(df[["Kode", "a", "m", "b"]], on="Kode", how="left")[["Kode", "Aktivitas", "Pendahulu", "a", "m", "b", "Durasi", "Tunda", "ES", "EF", "LS", "LF", "Slack", "Kritis"]]
-    st.dataframe(show_sim, width="stretch", hide_index=True)
 
     if delays:
         st.success("Simulasi penundaan aktif: " + ", ".join([f"{k} ditunda {v:g} hari" for k, v in delays.items()]) + ".")
