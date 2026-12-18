@@ -1,4 +1,4 @@
-import io
+﻿import io
 import math
 from datetime import date
 
@@ -483,7 +483,7 @@ def make_aon(G, result):
         bbox_to_anchor=(1, 1.075),
     )
     ax.set_title(
-        "DIAGRAM JARINGAN AON — PROYEK PENGEMBANGAN PRODUK OPAKYOU",
+        "DIAGRAM JARINGAN AON â€” PROYEK PENGEMBANGAN PRODUK OPAKYOU",
         fontsize=15,
         fontweight="bold",
         color="#173e2b",
@@ -522,13 +522,13 @@ def make_gantt(result):
         else:
             ax.text(row.EF + 0.12, i, label, ha="left", va="center", color="#26382c", fontsize=8, zorder=4)
     ax.set_yticks(range(n))
-    ax.set_yticklabels([f"{row.Kode}  —  {row.Aktivitas}" for _, row in r.iterrows()], fontsize=8.5)
+    ax.set_yticklabels([f"{row.Kode}  â€”  {row.Aktivitas}" for _, row in r.iterrows()], fontsize=8.5)
     ax.invert_yaxis()
     xmax = max(1, math.ceil(float(r.EF.max())))
     ax.set_xlim(0, xmax + 1)
     ax.set_xticks(range(0, xmax + 1))
     ax.set_xlabel("Waktu pelaksanaan (hari)", fontsize=10, fontweight="bold", labelpad=10)
-    ax.set_title("GANTT CHART — JADWAL PROYEK OPAKYOU", fontsize=16, fontweight="bold", color="#173e2b", pad=18)
+    ax.set_title("GANTT CHART â€” JADWAL PROYEK OPAKYOU", fontsize=16, fontweight="bold", color="#173e2b", pad=18)
     ax.grid(axis="x", linestyle="--", linewidth=0.8, alpha=0.28, zorder=0)
     ax.set_axisbelow(True)
     ax.tick_params(axis="y", length=0, pad=8)
@@ -616,6 +616,46 @@ def simulation_controls(df, key_prefix="sim"):
 def get_sim_delays():
     # clean invalid
     return {k: float(v) for k, v in st.session_state.get("sim_delays", {}).items() if float(v) != 0}
+
+
+def get_delay_inputs(df, key_prefix="delay"):
+    """Input penundaan mulai (hari) per aktivitas. Default 0, tidak boleh negatif."""
+    st.session_state.setdefault("delay_days", {})
+    codes = df["Kode"].astype(str).tolist()
+    labels = {row["Kode"]: f"{row['Kode']} - {row['Aktivitas']}" for _, row in df.iterrows()}
+    selected = st.multiselect(
+        "Pilih aktivitas yang ditunda",
+        codes,
+        default=[c for c in st.session_state.get("delay_selected", []) if c in codes],
+        format_func=lambda x: labels.get(x, x),
+        key=f"{key_prefix}_selected",
+        placeholder="Pilih aktivitas (opsional)",
+    )
+    st.session_state["delay_selected"] = selected
+    delays = {}
+    if selected:
+        cols = st.columns(min(3, len(selected)))
+        for i, code in enumerate(selected):
+            prev = float(st.session_state.get("delay_days", {}).get(code, 0.0))
+            with cols[i % len(cols)]:
+                delays[code] = st.number_input(
+                    f"Tunda mulai {code} (hari)",
+                    min_value=0.0,
+                    max_value=365.0,
+                    value=prev,
+                    step=0.5,
+                    key=f"{key_prefix}_val_{code}",
+                )
+    # simpan semua nilai yang dipilih (termasuk 0) agar konsisten, tapi hanya >0 yang dipakai hitung
+    new_store = {k: float(v) for k, v in delays.items()}
+    st.session_state["delay_days"] = new_store
+    # juga sinkronkan ke sim_delays agar halaman Diagram AON lama/CPM/PERT lain bisa pakai
+    st.session_state["sim_delays"] = {k: v for k, v in new_store.items() if v > 0}
+    return {k: v for k, v in new_store.items() if v > 0}
+
+
+def get_current_delays():
+    return {k: float(v) for k, v in st.session_state.get("delay_days", {}).items() if float(v) > 0}
 
 
 def get_latest_scenario():
@@ -818,64 +858,68 @@ elif page == "Data Aktivitas":
 
 elif page == "Diagram AON":
     hero("Jaringan proyek", "Diagram AON", "Diagram akan mengikuti durasi pada simulasi skenario terbaru.")
-    latest = get_latest_scenario()
-    overrides = get_latest_overrides()
+    delays = get_current_delays()
 
     G, res, total = calculate(df, use_pert=True)
-    G_sim, res_sim, total_sim = calculate(df, use_pert=True, overrides=overrides)
+    G_sim, res_sim, total_sim = calculate(df, use_pert=True, delays=delays)
 
     section_title("Sebelum simulasi", "Diagram AON berdasarkan durasi PERT awal.")
     img = make_aon(G, res)
     st.image(img, width="stretch")
     st.download_button("Unduh diagram AON sebelum simulasi (PNG)", img.getvalue(), "diagram_aon_sebelum_simulasi.png", "image/png", icon=":material/download:")
 
-    section_title("Sesudah simulasi", "Diagram AON berdasarkan durasi aktivitas yang diubah pada simulasi terakhir.")
+    section_title("Sesudah simulasi", "Diagram AON setelah penundaan mulai diterapkan (durasi tetap).")
     img_sim = make_aon(G_sim, res_sim)
     st.image(img_sim, width="stretch")
     st.download_button("Unduh diagram AON sesudah simulasi (PNG)", img_sim.getvalue(), "diagram_aon_sesudah_simulasi.png", "image/png", icon=":material/download:")
 
-    if latest:
-        st.success(f"Diagram menggunakan simulasi terbaru: aktivitas {latest['Aktivitas']} berubah dari {latest['Durasi Awal']:g} menjadi {latest['Durasi Baru']:g} hari. Durasi proyek PERT: {total:g} menjadi {total_sim:g} hari.")
+    if delays:
+        st.success("Diagram menggunakan simulasi penundaan: " + ", ".join([f"{k} ditunda {v:g} hari" for k, v in delays.items()]) + f". Durasi proyek PERT: {total:g} menjadi {total_sim:g} hari.")
     else:
-        st.info("Belum ada simulasi skenario. Jalankan simulasi terlebih dahulu untuk melihat diagram sesudah simulasi.")
+        st.info("Belum ada simulasi penundaan. Atur di halaman CPM/PERT/Simulasi Skenario untuk melihat diagram sesudah simulasi.")
 
 elif page == "CPM":
-    hero("Analisis jadwal", "Analisis CPM", "Hasil CPM otomatis diperbarui menggunakan durasi aktivitas pada simulasi skenario terbaru.")
-    latest = get_latest_scenario()
-    overrides = get_latest_overrides()
-    _, res_cpm, total_cpm = calculate(df, use_pert=False)
-    _, res_cpm_sim, total_cpm_sim = calculate(df, use_pert=False, overrides=overrides)
+    hero("Analisis jadwal", "Analisis CPM", "Hitung jadwal proyek dengan metode Critical Path Method berdasarkan durasi tetap setiap aktivitas.")
+    G_cpm_base, res_cpm, total_cpm = calculate(df, use_pert=False)
 
-    section_title("Sebelum simulasi", "Hasil CPM dasar tanpa perubahan durasi.")
+    section_title("Sebelum simulasi", "Hasil CPM dasar tanpa penundaan.")
     a, b, c = st.columns(3)
     metric_card(a, "Estimasi durasi", f"{total_cpm:g} hari", "Berdasarkan durasi awal")
     metric_card(b, "Jalur kritis", " - ".join(res_cpm.loc[res_cpm.Kritis == "Ya", "Kode"].tolist()), "Aktivitas dengan slack nol")
     metric_card(c, "Aktivitas nonkritis", int((res_cpm.Kritis == "Tidak").sum()), "Memiliki slack")
     st.dataframe(res_cpm[["Kode", "Aktivitas", "Pendahulu", "Durasi", "ES", "EF", "LS", "LF", "Slack", "Kritis"]], width="stretch", hide_index=True)
 
-    section_title("Sesudah simulasi", "Hasil CPM setelah durasi aktivitas dari simulasi terbaru diterapkan.")
+    section_title("Diagram AON CPM", "Diagram jaringan AON berdasarkan hasil perhitungan CPM dasar.")
+    aon_cpm_img = make_aon(G_cpm_base, res_cpm)
+    st.image(aon_cpm_img, width="stretch")
+    st.caption("Merah = aktivitas kritis (slack = 0). Hijau = aktivitas nonkritis.")
+
+    section_title("Pengaturan simulasi penundaan mulai", "Masukkan lama penundaan mulai aktivitas (hari). Nilai 0 berarti tidak ditunda.")
+    delays = get_delay_inputs(df, key_prefix="cpm")
+    st.info("Simulasi ini menunda waktu mulai aktivitas. Durasi aktivitas tetap sama seperti durasi awal.")
+
+    _, res_cpm_sim, total_cpm_sim = calculate(df, use_pert=False, delays=delays)
+
+    section_title("Sesudah simulasi", "Hasil CPM setelah penundaan mulai diterapkan (durasi tetap).")
     a, b, c = st.columns(3)
     metric_card(a, "Durasi proyek", f"{total_cpm_sim:g} hari", "Setelah simulasi")
     metric_card(b, "Perubahan", f"{total_cpm_sim-total_cpm:+g} hari", "Dibanding jadwal awal")
     metric_card(c, "Jalur kritis", " - ".join(res_cpm_sim.loc[res_cpm_sim.Kritis == "Ya", "Kode"].tolist()), "Setelah simulasi")
-    st.dataframe(res_cpm_sim[["Kode", "Aktivitas", "Pendahulu", "Durasi", "ES", "EF", "LS", "LF", "Slack", "Kritis"]], width="stretch", hide_index=True)
+    st.dataframe(res_cpm_sim[["Kode", "Aktivitas", "Pendahulu", "Durasi", "Tunda", "ES", "EF", "LS", "LF", "Slack", "Kritis"]], width="stretch", hide_index=True)
 
-    if latest:
-        st.success(f"CPM telah diperbarui memakai simulasi aktivitas {latest['Aktivitas']}: {latest['Durasi Awal']:g} menjadi {latest['Durasi Baru']:g} hari.")
+    if delays:
+        st.success("Simulasi penundaan aktif: " + ", ".join([f"{k} ditunda {v:g} hari" for k, v in delays.items()]) + ".")
     else:
-        st.info("Belum ada simulasi skenario. Jalankan simulasi terlebih dahulu untuk memperbarui hasil CPM.")
+        st.info("Belum ada penundaan (semua tunda = 0). Hasil sesudah simulasi sama dengan sebelum simulasi.")
 
     st.download_button("Unduh hasil CPM (sebelum simulasi)", res_cpm.to_csv(index=False).encode("utf-8-sig"), "hasil_cpm_sebelum_simulasi.csv", "text/csv", icon=":material/download:")
     st.download_button("Unduh hasil CPM (sesudah simulasi)", res_cpm_sim.to_csv(index=False).encode("utf-8-sig"), "hasil_cpm_sesudah_simulasi.csv", "text/csv", icon=":material/download:")
 
 elif page == "PERT":
-    hero("Analisis jadwal", "Analisis PERT", "Hasil PERT otomatis diperbarui menggunakan durasi aktivitas pada simulasi skenario terbaru.")
-    latest = get_latest_scenario()
-    overrides = get_latest_overrides()
-    _, res_pert, total_pert = calculate(df, use_pert=True)
-    _, res_pert_sim, total_pert_sim = calculate(df, use_pert=True, overrides=overrides)
+    hero("Analisis jadwal", "Analisis PERT", "Hitung estimasi durasi proyek dengan metode PERT berdasarkan nilai optimistis, paling mungkin, dan pesimistis.")
+    G_pert_base, res_pert, total_pert = calculate(df, use_pert=True)
 
-    section_title("Sebelum simulasi", "Hasil PERT dasar tanpa perubahan durasi.")
+    section_title("Sebelum simulasi", "Hasil PERT dasar tanpa penundaan.")
     a, b, c = st.columns(3)
     metric_card(a, "Estimasi durasi", f"{total_pert:g} hari", "Durasi harapan PERT")
     metric_card(b, "Jalur kritis", " - ".join(res_pert.loc[res_pert.Kritis == "Ya", "Kode"].tolist()), "Aktivitas dengan slack nol")
@@ -883,60 +927,74 @@ elif page == "PERT":
     show = res_pert.merge(df[["Kode", "a", "m", "b"]], on="Kode", how="left")[["Kode", "Aktivitas", "Pendahulu", "a", "m", "b", "Durasi", "ES", "EF", "LS", "LF", "Slack", "Kritis"]]
     st.dataframe(show, width="stretch", hide_index=True)
 
-    section_title("Sesudah simulasi", "Hasil PERT setelah durasi aktivitas dari simulasi terbaru diterapkan.")
+    section_title("Diagram AON PERT", "Diagram jaringan AON berdasarkan hasil perhitungan PERT dasar (durasi harapan TE).")
+    aon_pert_img = make_aon(G_pert_base, res_pert)
+    st.image(aon_pert_img, width="stretch")
+    st.caption("Merah = aktivitas kritis (slack = 0). Hijau = aktivitas nonkritis.")
+
+    section_title("Pengaturan simulasi penundaan mulai", "Masukkan lama penundaan mulai aktivitas (hari). Nilai 0 berarti tidak ditunda.")
+    delays = get_delay_inputs(df, key_prefix="pert")
+    st.info("Simulasi ini menunda waktu mulai aktivitas. Durasi aktivitas tetap sama seperti durasi awal.")
+
+    _, res_pert_sim, total_pert_sim = calculate(df, use_pert=True, delays=delays)
+
+    section_title("Sesudah simulasi", "Hasil PERT setelah penundaan mulai diterapkan (durasi TE tetap).")
     a, b, c = st.columns(3)
     metric_card(a, "Durasi proyek", f"{total_pert_sim:g} hari", "Setelah simulasi")
     metric_card(b, "Perubahan", f"{total_pert_sim-total_pert:+g} hari", "Dibanding jadwal awal")
     metric_card(c, "Jalur kritis", " - ".join(res_pert_sim.loc[res_pert_sim.Kritis == "Ya", "Kode"].tolist()), "Setelah simulasi")
-    show_sim = res_pert_sim.merge(df[["Kode", "a", "m", "b"]], on="Kode", how="left")[["Kode", "Aktivitas", "Pendahulu", "a", "m", "b", "Durasi", "ES", "EF", "LS", "LF", "Slack", "Kritis"]]
+    show_sim = res_pert_sim.merge(df[["Kode", "a", "m", "b"]], on="Kode", how="left")[["Kode", "Aktivitas", "Pendahulu", "a", "m", "b", "Durasi", "Tunda", "ES", "EF", "LS", "LF", "Slack", "Kritis"]]
     st.dataframe(show_sim, width="stretch", hide_index=True)
 
-    if latest:
-        st.success(f"PERT telah diperbarui memakai simulasi aktivitas {latest['Aktivitas']}: {latest['Durasi Awal']:g} menjadi {latest['Durasi Baru']:g} hari.")
+    if delays:
+        st.success("Simulasi penundaan aktif: " + ", ".join([f"{k} ditunda {v:g} hari" for k, v in delays.items()]) + ".")
     else:
-        st.info("Belum ada simulasi skenario. Jalankan simulasi terlebih dahulu untuk memperbarui hasil PERT.")
+        st.info("Belum ada penundaan (semua tunda = 0). Hasil sesudah simulasi sama dengan sebelum simulasi.")
 
     st.download_button("Unduh hasil PERT (sebelum simulasi)", show.to_csv(index=False).encode("utf-8-sig"), "hasil_pert_sebelum_simulasi.csv", "text/csv", icon=":material/download:")
     st.download_button("Unduh hasil PERT (sesudah simulasi)", show_sim.to_csv(index=False).encode("utf-8-sig"), "hasil_pert_sesudah_simulasi.csv", "text/csv", icon=":material/download:")
 
 elif page == "Simulasi Skenario":
-    hero("Analisis what-if", "Simulasi skenario", "Ubah durasi aktivitas. Hasil simulasi akan otomatis digunakan oleh CPM, PERT, Diagram AON, dan Gantt Chart.")
-    section_title("Buat simulasi", "Pilih aktivitas, tentukan durasi baru, lalu jalankan perhitungan.")
+    hero("Analisis what-if", "Simulasi skenario", "Simulasikan penundaan mulai aktivitas. Hasil simulasi akan otomatis digunakan oleh CPM, PERT, Diagram AON, dan Gantt Chart.")
+    section_title("Pengaturan simulasi penundaan mulai", "Pilih aktivitas, tentukan lama penundaan mulai (hari), lalu jalankan perhitungan.")
     activity_options = df["Kode"].astype(str).tolist()
-    labels = {row["Kode"]: f'{row["Kode"]} — {row["Aktivitas"]}' for _, row in df.iterrows()}
+    labels = {row["Kode"]: f"{row['Kode']} - {row['Aktivitas']}" for _, row in df.iterrows()}
     chosen_code = st.selectbox("Aktivitas yang akan disimulasikan", activity_options, format_func=lambda x: labels[x])
     original_row = df[df["Kode"] == chosen_code].iloc[0]
     original_duration = float(original_row["Durasi"])
-    new_duration = st.number_input("Durasi baru (hari kerja)", min_value=0.0, max_value=365.0, value=original_duration, step=0.5, key="scenario_new_duration")
-    description = st.text_input("Keterangan skenario", placeholder="Contoh: waktu produksi percobaan bertambah")
+    delay_days = st.number_input("Lama penundaan mulai (hari)", min_value=0.0, max_value=365.0, value=0.0, step=0.5, key="scenario_delay_days")
+    description = st.text_input("Keterangan skenario", placeholder="Contoh: aktivitas ditunda karena kendala bahan")
 
     if st.button("Jalankan simulasi", width="stretch", icon=":material/play_arrow:"):
         try:
-            overrides = {chosen_code: float(new_duration)}
+            delays = {chosen_code: float(delay_days)} if float(delay_days) > 0 else {}
             _, base_cpm, base_cpm_total = calculate(df, use_pert=False)
-            _, changed_cpm, changed_cpm_total = calculate(df, use_pert=False, overrides=overrides)
+            _, changed_cpm, changed_cpm_total = calculate(df, use_pert=False, delays=delays)
             _, base_pert, base_pert_total = calculate(df, use_pert=True)
-            _, changed_pert, changed_pert_total = calculate(df, use_pert=True, overrides=overrides)
+            _, changed_pert, changed_pert_total = calculate(df, use_pert=True, delays=delays)
             changed_path_cpm = changed_cpm.loc[changed_cpm["Kritis"] == "Ya", "Kode"].tolist()
             changed_path_pert = changed_pert.loc[changed_pert["Kritis"] == "Ya", "Kode"].tolist()
             scenario = {
                 "Aktivitas": chosen_code,
                 "Nama Aktivitas": str(original_row["Aktivitas"]),
                 "Durasi Awal": original_duration,
-                "Durasi Baru": float(new_duration),
+                "Tunda Mulai (hari)": float(delay_days),
                 "Durasi Proyek Awal": float(base_cpm_total),
                 "Durasi Proyek Simulasi": float(changed_cpm_total),
                 "Perubahan": float(changed_cpm_total - base_cpm_total),
                 "Durasi PERT Awal": float(base_pert_total),
                 "Durasi PERT Simulasi": float(changed_pert_total),
                 "Perubahan PERT": float(changed_pert_total - base_pert_total),
-                "Jalur Kritis": " → ".join(changed_path_cpm),
-                "Jalur Kritis PERT": " → ".join(changed_path_pert),
-                "Keterangan": description.strip() or "Simulasi perubahan durasi aktivitas",
+                "Jalur Kritis": " - ".join(changed_path_cpm),
+                "Jalur Kritis PERT": " - ".join(changed_path_pert),
+                "Keterangan": description.strip() or "Simulasi penundaan mulai aktivitas",
             }
             st.session_state.setdefault("scenario_history", [])
             st.session_state["scenario_history"].insert(0, scenario)
-            st.success("Simulasi berhasil! CPM, PERT, Diagram AON, dan Gantt Chart sekarang menggunakan perubahan durasi ini.")
+            st.session_state["delay_days"] = {chosen_code: float(delay_days)}
+            st.session_state["delay_selected"] = [chosen_code] if float(delay_days) > 0 else []
+            st.session_state["sim_delays"] = delays.copy()
+            st.success("Simulasi berhasil! CPM, PERT, Diagram AON, dan Gantt Chart sekarang menggunakan penundaan mulai ini.")
             st.rerun()
         except Exception as e:
             st.error(f"Simulasi tidak dapat dihitung: {e}")
@@ -944,18 +1002,18 @@ elif page == "Simulasi Skenario":
     history = st.session_state.get("scenario_history", [])
     if history:
         latest = history[0]
-        delta = latest["Perubahan"]
+        delta = latest.get("Perubahan", 0)
         a, b, c = st.columns(3)
-        metric_card(a, "Durasi CPM awal", f'{latest["Durasi Proyek Awal"]:g} hari', "Sebelum simulasi")
-        metric_card(b, "Durasi CPM simulasi", f'{latest["Durasi Proyek Simulasi"]:g} hari', "Skenario terbaru")
+        metric_card(a, "Durasi CPM awal", f"{latest['Durasi Proyek Awal']:g} hari", "Sebelum simulasi")
+        metric_card(b, "Durasi CPM simulasi", f"{latest['Durasi Proyek Simulasi']:g} hari", "Skenario terbaru")
         status = "Lebih cepat" if delta < 0 else ("Lebih lama" if delta > 0 else "Tidak berubah")
         metric_card(c, "Perubahan CPM", f"{delta:+g} hari", status)
         section_title("Hasil skenario terbaru", latest["Keterangan"])
-        st.write(f'**Aktivitas:** {latest["Aktivitas"]} — {latest["Nama Aktivitas"]}')
-        st.write(f'**Durasi aktivitas:** {latest["Durasi Awal"]:g} hari menjadi {latest["Durasi Baru"]:g} hari')
-        st.write(f'**Jalur kritis CPM:** {latest["Jalur Kritis"]}')
-        st.write(f'**Durasi PERT:** {latest["Durasi PERT Awal"]:g} hari menjadi {latest["Durasi PERT Simulasi"]:g} hari ({latest["Perubahan PERT"]:+g} hari)')
-        st.write(f'**Jalur kritis PERT:** {latest["Jalur Kritis PERT"]}')
+        st.write(f"**Aktivitas:** {latest['Aktivitas']} - {latest['Nama Aktivitas']}")
+        st.write(f"**Tunda mulai:** {latest.get('Tunda Mulai (hari)', 0):g} hari (durasi aktivitas tetap {latest['Durasi Awal']:g} hari)")
+        st.write(f"**Jalur kritis CPM:** {latest['Jalur Kritis']}")
+        st.write(f"**Durasi PERT:** {latest['Durasi PERT Awal']:g} hari menjadi {latest['Durasi PERT Simulasi']:g} hari ({latest['Perubahan PERT']:+g} hari)")
+        st.write(f"**Jalur kritis PERT:** {latest['Jalur Kritis PERT']}")
         st.dataframe(pd.DataFrame([latest]), width="stretch", hide_index=True)
         section_title("Riwayat simulasi")
         st.dataframe(pd.DataFrame(history), width="stretch", hide_index=True)
@@ -964,23 +1022,22 @@ elif page == "Simulasi Skenario":
     else:
         st.info("Belum ada simulasi. Jalankan satu skenario untuk memperbarui semua menu analisis.")
     st.markdown(
-        '<div class="panel"><div class="panel-title">Catatan simulasi</div><p>Simulasi mengubah durasi aktivitas yang dipilih tanpa mengubah data aktivitas asli. Hasil CPM menggunakan durasi aktivitas tetap, sedangkan hasil PERT menggunakan estimasi tiga titik untuk aktivitas lain dan memakai durasi simulasi untuk aktivitas yang diubah.</p></div>',
+        '<div class="panel"><div class="panel-title">Catatan simulasi</div><p>Simulasi ini menunda waktu mulai aktivitas. Durasi aktivitas tetap sama seperti durasi awal.</p></div>',
         unsafe_allow_html=True,
     )
 
 elif page == "Gantt Chart":
     hero("Jadwal proyek", "Gantt chart", "Timeline PERT otomatis mengikuti durasi aktivitas pada simulasi skenario terbaru.")
-    latest = get_latest_scenario()
-    overrides = get_latest_overrides()
+    delays = get_current_delays()
     _, res, total = calculate(df, use_pert=True)
-    _, res_sim, total_sim = calculate(df, use_pert=True, overrides=overrides)
+    _, res_sim, total_sim = calculate(df, use_pert=True, delays=delays)
 
     section_title("Sebelum simulasi", "Timeline berdasarkan jadwal PERT awal.")
     img = make_gantt(res)
     st.image(img, width="stretch")
     st.download_button("Unduh Gantt chart sebelum simulasi (PNG)", img.getvalue(), "gantt_sebelum_simulasi.png", "image/png", icon=":material/download:")
 
-    section_title("Sesudah simulasi", "Timeline berdasarkan durasi aktivitas yang diubah pada simulasi terakhir.")
+    section_title("Sesudah simulasi", "Timeline setelah penundaan mulai diterapkan (durasi tetap).")
     img_sim = make_gantt(res_sim)
     st.image(img_sim, width="stretch")
     st.download_button("Unduh Gantt chart sesudah simulasi (PNG)", img_sim.getvalue(), "gantt_sesudah_simulasi.png", "image/png", icon=":material/download:")
@@ -989,10 +1046,10 @@ elif page == "Gantt Chart":
     metric_card(a, "Durasi PERT awal", f"{total:g} hari", "Sebelum simulasi")
     metric_card(b, "Durasi PERT simulasi", f"{total_sim:g} hari", "Sesudah simulasi")
     metric_card(c, "Perubahan", f"{total_sim-total:+g} hari", "Dampak simulasi")
-    if latest:
-        st.success(f"Gantt Chart menggunakan simulasi aktivitas {latest['Aktivitas']}: {latest['Durasi Awal']:g} menjadi {latest['Durasi Baru']:g} hari.")
+    if delays:
+        st.success("Gantt Chart menggunakan simulasi penundaan: " + ", ".join([f"{k} ditunda {v:g} hari" for k, v in delays.items()]) + ".")
     else:
-        st.info("Belum ada simulasi skenario. Jalankan simulasi terlebih dahulu untuk memperbarui Gantt Chart.")
+        st.info("Belum ada simulasi penundaan. Atur di halaman CPM/PERT/Simulasi Skenario untuk memperbarui Gantt Chart.")
 
 elif page == "Laporan":
     hero("Laporan proyek", "Laporan proyek", "Ringkasan hasil analisis proyek yang siap diunduh untuk dokumentasi dan presentasi.")
@@ -1031,3 +1088,4 @@ st.markdown(
     '<div style="text-align:center;color:#7a8a81;font-size:12px;margin-top:28px;padding:8px 0;">OpakYou Project Management System</div>',
     unsafe_allow_html=True,
 )
+
